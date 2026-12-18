@@ -66,10 +66,11 @@ fn main() -> Result<()> {
     fs::create_dir_all(&root)?;
     let pacman_conf = if arch == "i686" { "configs/pacman/pacman-x86.conf" } else { "configs/pacman/pacman-x86_64.conf" };
     let mirrorlist = if arch == "i686" { "configs/pacman/mirrorlist-x86" } else { "configs/pacman/mirrorlist-x86_64" };
-    let native = Command::new("uname").arg("-m").output()?;
-    let host = String::from_utf8_lossy(&native.stdout).trim().to_string();
-    if (arch == "i686" && host != "i686") || (arch == "x86_64" && host != "x86_64") {
-        bail!("target {arch} requires a native {arch} build environment (host is {host}); do not cross-install package scriptlets");
+    let native = Command::new("getconf").arg("LONG_BIT").output()?;
+    let host_bits = String::from_utf8_lossy(&native.stdout).trim().to_string();
+    let expected_bits = if arch == "i686" { "32" } else { "64" };
+    if host_bits != expected_bits {
+        bail!("target {arch} requires a matching {expected_bits}-bit userspace (detected {host_bits}-bit); do not cross-install package scriptlets");
     }
     // Kernel modules provide amdgpu, i915 and nouveau. Mesa supplies userspace
     // OpenGL/Vulkan drivers; Xorg VESA/fbdev are fallback display drivers.
