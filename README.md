@@ -11,10 +11,10 @@ MyOS is an experimental dual-architecture Linux distribution. Distribution-owned
 
 ## Rust workspace
 
-- myos-init: minimal PID 1; mounts procfs, sysfs, devtmpfs, devpts and /run; starts udev, D-Bus and NetworkManager; supervises LightDM and has a tty fallback.
+- myos-init: minimal PID 1; mounts procfs, sysfs, devtmpfs, devpts and /run; starts udev, D-Bus, logind and NetworkManager; supervises LightDM and has a tty fallback.
 - myos-pkg: Rust CLI frontend for pacman.
 - myos-install: confirmation-gated console installer using pacstrap, genfstab, useradd, passwd and GRUB.
-- myos-builder: target-native rootfs package installation, overlay staging and rootfs validation.
+- myos-builder: target-native rootfs package installation, overlay staging, SquashFS generation, compressed initramfs creation and GRUB/xorriso ISO packaging.
 
 ## Desktop and graphics
 
@@ -24,49 +24,55 @@ No finite driver list guarantees graphics on every GPU. Some newer or proprietar
 
 ## Build prerequisites
 
-Use a native Arch Linux or Arch Linux 32 environment for the selected target. Install Rust stable, pacman with a populated keyring, and the target's package signing keys. The ISO toolchain additionally needs xorriso, GRUB utilities, squashfs-tools, cpio and gzip. Installation requires pacstrap, genfstab, mkfs tools and arch-chroot.
+Use a native Arch Linux or Arch Linux 32 environment for the selected target. Install Rust stable, pacman with a populated keyring, and the target's package signing keys. ISO creation additionally needs xorriso, GRUB utilities, squashfs-tools, cpio, gzip, find and mknod. Installation requires pacstrap, genfstab, mkfs tools and arch-chroot.
 
 ## Rust checks
 
 ```sh
-cargo fmt --all -- --check
 cargo check --workspace
 cargo test --workspace
 cargo build --workspace --release
 cargo check --workspace --target i686-unknown-linux-gnu
 ```
 
-## Root filesystem
+## Build rootfs and ISO
 
-Run from the repository root in a native environment matching the selected architecture:
+Run from the repository root in a native environment matching the selected architecture. Build all Rust binaries first so the builder can find the other workspace executables next to itself:
 
 ```sh
-cargo run -p myos-builder -- --arch x86_64 --rootfs-only
-cargo run -p myos-builder -- --arch x86 --rootfs-only
+cargo build --workspace --release
+sudo ./target/release/myos-builder --arch x86_64
+sudo ./target/release/myos-builder --arch x86
 ```
 
-The rootfs is staged under build/rootfs-x86_64 or build/rootfs-i686. The builder intentionally refuses to label an image bootable until a Rust initramfs entry point can discover the ISO medium, mount the SquashFS root and switch_root into it, and both BIOS and UEFI paths have passed QEMU smoke tests. The current workflow checks and uploads Rust binaries; it does not yet publish ISO files.
+The rootfs is staged under build/rootfs-x86_64 or build/rootfs-i686. ISO files are written to dist/MyOS-x86_64.iso and dist/MyOS-x86.iso. To only populate the rootfs, append --rootfs-only.
+
+The current live image uses a gzip-compressed newc initramfs containing the complete root filesystem. This is a RAM-root design: it is simple and avoids a non-Rust initramfs switch_root script, but it has a high memory footprint. The SquashFS copy is embedded as the Calamares installation source. A later iteration should replace the full-RAM root with a dedicated Rust live-init and a read-only SquashFS root handoff.
+
+The builder invokes grub-mkrescue, which uses xorriso to produce a hybrid optical image. BIOS and UEFI boot entries depend on the GRUB platform modules installed on the native build host. Check the resulting image on both firmware paths before distributing it.
 
 ## Console installation
 
 Boot a compatible live environment with this repository available. Identify partitions carefully: the installer formats the selected root partition and optional EFI System Partition.
 
 ```sh
-sudo cargo run -p myos-install -- --arch x86_64 --disk /dev/sda --root /dev/sda2 --efi /dev/sda1
+sudo myos-install --arch x86_64 --disk /dev/sda --root /dev/sda2 --efi /dev/sda1
 ```
 
 For legacy BIOS, omit --efi. The installer uses GRUB i386-pc for BIOS, x86_64-efi for 64-bit UEFI and i386-efi for 32-bit UEFI. Verify all device names before confirming. The installer prompts before destructive formatting and asks arch-chroot passwd to set the account password.
 
 ## QEMU
 
-These are the intended smoke-test commands once bootable ISO generation is implemented and validated:
-
 ```sh
-qemu-system-i386 -m 2048 -cdrom dist/MyOS-x86.iso -boot d
-qemu-system-x86_64 -m 4096 -cdrom dist/MyOS-x86_64.iso -boot d
+qemu-system-i386 -m 4096 -cdrom dist/MyOS-x86.iso -boot d
+qemu-system-x86_64 -m 8192 -cdrom dist/MyOS-x86_64.iso -boot d
 ```
 
-For UEFI testing, install OVMF and pass the appropriate firmware using -bios /path/to/OVMF.fd.
+For UEFI testing, install OVMF and pass the appropriate firmware using -bios /path/to/OVMF.fd. The memory values above are starting points for the current RAM-root design, not measured minimums.
+
+## CI status
+
+GitHub Actions runs workspace checks, unit/integration tests, i686 compilation and release-binary artifact upload. It does not yet provision native Arch/Arch32 package build environments or publish the two ISO files automatically.
 
 ## Easter egg
 
