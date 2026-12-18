@@ -40,6 +40,7 @@ fn setup_filesystems() -> Result<()> {
             MsFlags::NOSUID | MsFlags::NOEXEC, None::<&str>)?;
     }
     fs::create_dir_all("/run/lock")?;
+    fs::create_dir_all("/run/dbus")?;
     Ok(())
 }
 
