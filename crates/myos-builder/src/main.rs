@@ -108,9 +108,6 @@ fn main() -> Result<()> {
         bail!("pacman rootfs installation failed; check target mirrors, signing keys and package availability");
     }
 
-    fs::create_dir_all(root.join("etc/pacman.d"))?;
-    fs::copy(mirrorlist, root.join("etc/pacman.d/mirrorlist"))?;
-    fs::copy(pacman_conf, root.join("etc/pacman.conf"))?;
     install_custom_binaries(&root)?;
 
     // Create the live account inside the target root before copying its skeleton.
@@ -122,6 +119,10 @@ fn main() -> Result<()> {
     if !status.success() { bail!("failed to create the live myos account"); }
 
     copy_overlay(&root)?;
+    fs::create_dir_all(root.join("etc/pacman.d"))?;
+    fs::copy(pacman_conf, root.join("etc/pacman.conf"))?;
+    fs::copy(pacman_conf, root.join("etc/pacman.d/myos-pacman.conf"))?;
+    fs::copy(mirrorlist, root.join("etc/pacman.d/mirrorlist"))?;
     let share = root.join("usr/share/myos");
     fs::create_dir_all(&share)?;
     copy_tree(Path::new("configs"), &share.join("configs"))?;
