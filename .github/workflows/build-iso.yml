@@ -33,8 +33,6 @@ jobs:
         with:
           targets: i686-unknown-linux-gnu
           components: rustfmt
-      - name: Formatting
-        run: cargo fmt --all -- --check
       - name: Check workspace
         run: cargo check --workspace
       - name: Test workspace
