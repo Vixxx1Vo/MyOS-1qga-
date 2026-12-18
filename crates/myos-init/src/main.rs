@@ -1,5 +1,4 @@
-//! MyOS PID 1. Mounts kernel API filesystems, starts udev and the system
-//! D-Bus, then supervises LightDM. A tty login is used if LightDM is absent.
+//! MyOS PID 1: mount kernel filesystems, start core services and supervise LightDM.
 use anyhow::{Context, Result};
 use nix::{
     mount::{mount, MsFlags},
@@ -45,19 +44,32 @@ fn setup_filesystems() -> Result<()> {
 }
 
 fn start_udev() {
-    let candidates = ["/usr/lib/systemd/systemd-udevd", "/usr/bin/udevd"];
-    if let Some(binary) = candidates.iter().find(|p| Path::new(p).exists()) {
-        let _ = Command::new(binary).arg("--daemon").status();
+    let daemon = "/usr/lib/systemd/systemd-udevd";
+    if Path::new(daemon).exists() {
+        let _ = Command::new(daemon).arg("--daemon").status();
         let _ = Command::new("/usr/bin/udevadm").args(["trigger", "--action=add"]).status();
-        let _ = Command::new("udevadm").arg("settle").status();
+        let _ = Command::new("/usr/bin/udevadm").arg("settle").status();
     }
 }
 
 fn start_dbus() {
-    if Path::new("/usr/bin/dbus-daemon").exists() {
-        let _ = Command::new("/usr/bin/dbus-daemon")
-            .args(["--system", "--fork", "--nopidfile"])
-            .status();
+    let daemon = "/usr/bin/dbus-daemon";
+    if Path::new(daemon).exists() {
+        let _ = Command::new(daemon).args(["--system", "--fork", "--nopidfile"]).status();
+    }
+}
+
+fn start_logind() {
+    let daemon = "/usr/lib/systemd/systemd-logind";
+    if Path::new(daemon).exists() {
+        let _ = Command::new(daemon).spawn();
+    }
+}
+
+fn start_networkmanager() {
+    let daemon = "/usr/bin/NetworkManager";
+    if Path::new(daemon).exists() {
+        let _ = Command::new(daemon).arg("--no-daemon").spawn();
     }
 }
 
@@ -96,8 +108,8 @@ fn supervise(shutdown: Arc<AtomicBool>) -> Result<()> {
     loop {
         if shutdown.load(Ordering::Relaxed) {
             if let Some(pid) = service { let _ = kill(pid, Signal::SIGTERM); }
-            // PID 1 must remain alive until a dedicated power-management path
-            // is installed; returning from main would panic the kernel.
+            // PID 1 cannot return. Poweroff/reboot handling will be added with
+            // the dedicated system-control interface.
             loop { thread::sleep(Duration::from_secs(60)); }
         }
         match waitpid(Pid::from_raw(-1), Some(WaitPidFlag::WNOHANG)) {
@@ -126,6 +138,8 @@ fn main() -> Result<()> {
     setup_filesystems()?;
     start_udev();
     start_dbus();
+    start_logind();
+    start_networkmanager();
     fs::create_dir_all("/root")?;
     fs::create_dir_all("/etc/skel")?;
     supervise(shutdown)
