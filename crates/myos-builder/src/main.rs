@@ -191,7 +191,7 @@ fn main() -> Result<()> {
         "xf86-video-amdgpu", "xf86-video-intel", "xfce4", "xfce4-goodies",
         "xfce4-terminal", "lightdm", "lightdm-gtk-greeter", "dbus", "polkit",
         "xfce-polkit", "systemd", "bash", "pacman", "grub", "sudo", "shadow",
-        "networkmanager", "archlinux-keyring", "amd-ucode", "intel-ucode",
+        "networkmanager", "arch-install-scripts", "dosfstools", "e2fsprogs", "archlinux-keyring", "amd-ucode", "intel-ucode",
     ];
     if arch == "x86_64" { packages.push("calamares"); }
     else { packages.push("archlinux32-keyring"); }
