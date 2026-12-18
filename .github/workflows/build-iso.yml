@@ -65,5 +65,5 @@ jobs:
     steps:
       - name: Prevent publishing an unbootable image
         run: |
-          echo "::warning::ISO publishing is intentionally gated until a Rust initramfs can locate the ISO medium, mount the SquashFS root and switch_root, followed by BIOS and UEFI QEMU smoke tests."
-          echo "This workflow uploads verified Rust binaries only; it does not claim to produce bootable ISO files."
+          echo "::notice::myos-builder can produce native-architecture GRUB/xorriso ISOs, but this Ubuntu workflow does not yet provision Arch Linux and Arch Linux 32 build hosts or execute BIOS/UEFI QEMU smoke tests."
+          echo "This workflow currently validates Rust and uploads binaries; ISO release publishing remains disabled until native builds and boot tests are automated."
