@@ -191,13 +191,13 @@ fn main() -> Result<()> {
         "xf86-video-amdgpu", "xf86-video-intel", "xfce4", "xfce4-goodies",
         "xfce4-terminal", "lightdm", "lightdm-gtk-greeter", "dbus", "polkit",
         "xfce-polkit", "systemd", "bash", "pacman", "grub", "sudo", "shadow",
-        "networkmanager", "amd-ucode", "intel-ucode",
+        "networkmanager", "archlinux-keyring", "amd-ucode", "intel-ucode",
     ];
-    if arch == "x86_64" { packages.push("calamares"); }
+    if arch == "x86_64" { packages.push("calamares"); }\n    else { packages.push("archlinux32-keyring"); }
 
     let mut pacman = Command::new("pacman");
     pacman.args(["--root", root.to_str().context("non-UTF8 rootfs path")?,
-        "--config", pacman_conf, "--arch", arch, "--noconfirm", "-Sy"]);
+        "--config", pacman_conf, "--gpgdir", "/etc/pacman.d/gnupg", "--arch", arch, "--noconfirm", "-Sy"]);
     pacman.args(&packages);
     let status = pacman.status().context("pacman is required to populate rootfs")?;
     if !status.success() {
