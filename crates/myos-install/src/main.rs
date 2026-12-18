@@ -106,8 +106,6 @@ fn main() -> Result<()> {
     let status = pacstrap.status().context("run pacstrap")?;
     if !status.success() { bail!("pacstrap failed; verify native target architecture and pacman keyring"); }
 
-    fs::create_dir_all(mount.join("etc/pacman.d"))?;
-    fs::copy(&pacman_conf, mount.join("etc/pacman.conf"))?;
     let mirrorlist = if a.arch == "x86" {
         config_root.join("pacman/mirrorlist-x86")
     } else {
@@ -116,6 +114,10 @@ fn main() -> Result<()> {
     fs::copy(mirrorlist, mount.join("etc/pacman.d/mirrorlist"))?;
 
     copy_tree(&overlay_root, mount)?;
+    fs::create_dir_all(mount.join("etc/pacman.d"))?;
+    fs::copy(&pacman_conf, mount.join("etc/pacman.conf"))?;
+    fs::copy(&pacman_conf, mount.join("etc/pacman.d/myos-pacman.conf"))?;
+    fs::copy(&mirrorlist, mount.join("etc/pacman.d/mirrorlist"))?;
     let live_autologin = mount.join("etc/lightdm/lightdm.conf.d/20-myos-live.conf");
     if live_autologin.exists() { fs::remove_file(live_autologin)?; }
     fs::create_dir_all(mount.join("root"))?;
