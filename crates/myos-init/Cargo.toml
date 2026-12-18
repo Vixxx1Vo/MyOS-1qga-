@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 nix.workspace = true
+signal-hook = "0.3"
