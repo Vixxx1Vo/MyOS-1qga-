@@ -24,5 +24,3 @@ Early development. A successful compilation is not considered proof of a working
 ## License
 
 MIT
-
-<!-- temporary ChatGPT write-access test -->
