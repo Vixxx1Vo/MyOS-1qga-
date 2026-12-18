@@ -53,6 +53,11 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
 
 fn main() -> Result<()> {
     let a = Args::parse();
+    let bits = Command::new("getconf").arg("LONG_BIT").output()?;
+    let expected = if a.arch == "x86" { "32" } else { "64" };
+    if String::from_utf8_lossy(&bits.stdout).trim() != expected {
+        bail!("installation target {} requires a native {expected}-bit live environment", a.arch);
+    }
     let uid = Command::new("id").arg("-u").output()?.stdout;
     if String::from_utf8_lossy(&uid).trim() != "0" {
         bail!("myos-install must run as root");
