@@ -34,6 +34,7 @@ fn setup_filesystems() -> Result<()> {
     mount_if_missing("devtmpfs", "/dev", "devtmpfs", MsFlags::empty())?;
     mount_if_missing("tmpfs", "/run", "tmpfs", MsFlags::MS_NOSUID | MsFlags::MS_NODEV)?;
     fs::create_dir_all("/dev/pts")?;
+    mount_if_missing("tmpfs", "/dev/shm", "tmpfs", MsFlags::MS_NOSUID | MsFlags::MS_NODEV)?;
     if !mounted_at("/dev/pts") {
         mount(Some("devpts"), "/dev/pts", Some("devpts"),
             MsFlags::MS_NOSUID | MsFlags::MS_NOEXEC, None::<&str>)?;
