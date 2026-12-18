@@ -40,6 +40,8 @@ fn setup_filesystems() -> Result<()> {
     }
     fs::create_dir_all("/run/lock")?;
     fs::create_dir_all("/run/dbus")?;
+    fs::create_dir_all("/run/udev")?;
+    fs::create_dir_all("/run/systemd")?;
     Ok(())
 }
 
