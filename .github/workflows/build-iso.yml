@@ -1,8 +1,8 @@
-name: MyOS Linux distribution CI
+name: MyOS distribution CI
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -32,18 +32,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: i686-unknown-linux-gnu
+          components: rustfmt
+      - name: Formatting
+        run: cargo fmt --all -- --check
       - name: Check workspace
         run: cargo check --workspace
       - name: Test workspace
         run: cargo test --workspace
-      - name: Check i686 target
+      - name: Check 32-bit target
         run: cargo check --workspace --target i686-unknown-linux-gnu
       - name: Build release binaries
         run: cargo build --workspace --release
-      - name: Verify source overlay easter egg
+      - name: Verify easter egg payload
         run: |
           test "$(cat rootfs-overlay/root/Poshalka.txt)" = "Разработчик гей"
           test "$(cat rootfs-overlay/etc/skel/Poshalka.txt)" = "Разработчик гей"
+          test "$(cat rootfs-overlay/etc/skel/Desktop/Poshalka.txt)" = "Разработчик гей"
       - name: Upload Rust binaries
         uses: actions/upload-artifact@v4
         with:
@@ -51,16 +55,17 @@ jobs:
           path: |
             target/release/myos-init
             target/release/myos-pkg
+            target/release/myos-install
             target/release/myos-builder
           if-no-files-found: error
           retention-days: 30
 
   iso-status:
-    name: ISO build readiness
+    name: Live ISO readiness gate
     runs-on: ubuntu-24.04
     needs: rust
     steps:
-      - name: Report current ISO gate
+      - name: Prevent publishing an unbootable image
         run: |
-          echo "::warning::ISO generation is gated: rootfs keyring bootstrap, initramfs/root-switch, GRUB configuration, and BIOS/UEFI QEMU smoke tests are not implemented yet."
-          echo "The workflow deliberately does not publish a non-bootable ISO as a release artifact."
+          echo "::warning::ISO publishing is intentionally gated until a Rust initramfs can locate the ISO medium, mount the SquashFS root and switch_root, followed by BIOS and UEFI QEMU smoke tests."
+          echo "This workflow uploads verified Rust binaries only; it does not claim to produce bootable ISO files."
