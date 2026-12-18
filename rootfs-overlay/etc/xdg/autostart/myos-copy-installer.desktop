@@ -1,5 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=MyOS installer launcher setup
-Exec=/usr/bin/myos-live-setup
-OnlyShowIn=XFCE;
