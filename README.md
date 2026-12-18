@@ -24,7 +24,7 @@ No finite driver list guarantees graphics on every GPU. Some newer or proprietar
 
 ## Build prerequisites
 
-Use a native Arch Linux or Arch Linux 32 environment for the selected target. Install Rust stable, pacman with a populated keyring, and the target's package signing keys. ISO creation additionally needs xorriso, GRUB utilities, squashfs-tools, cpio, gzip, find and mknod. Installation requires pacstrap, genfstab, mkfs tools and arch-chroot.
+Use a native Arch Linux or Arch Linux 32 environment for the selected target. Install Rust stable and initialize the native pacman keyring before building. On Arch Linux use pacman-key --init and pacman-key --populate archlinux. On Arch Linux 32 populate both archlinux and archlinux32 keyrings. The builder verifies package signatures with the native host keyring and installs the corresponding target keyring packages into the rootfs. ISO creation additionally needs xorriso, GRUB utilities, squashfs-tools, cpio, gzip, find and mknod. Installation requires pacstrap, genfstab, mkfs tools and arch-chroot.
 
 ## Rust checks
 
