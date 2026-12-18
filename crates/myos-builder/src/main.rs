@@ -19,14 +19,8 @@ struct Args {
     rootfs_only: bool,
 }
 
-fn run(program: &str, args: &[&str]) -> Result<()> {
-    let status = Command::new(program).args(args).status()
-        .with_context(|| format!("failed to execute {program}"))?;
-    if !status.success() { bail!("{program} exited with {status}"); }
-    Ok(())
-}
-
 fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
+    if !source.exists() { return Ok(()); }
     fs::create_dir_all(destination)?;
     for entry in fs::read_dir(source)? {
         let entry = entry?;
@@ -44,13 +38,11 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
 }
 
 fn copy_overlay(root: &Path) -> Result<()> {
-    let overlay = Path::new("rootfs-overlay");
-    if overlay.exists() { copy_tree(overlay, root)?; }
+    copy_tree(Path::new("rootfs-overlay"), root)?;
     write_poshalka(root)?;
-    // The live account receives the skeleton, including the desktop launcher.
     let skeleton = root.join("etc/skel");
     let home = root.join("home/myos");
-    if skeleton.exists() { copy_tree(&skeleton, &home)?; }
+    copy_tree(&skeleton, &home)?;
     fs::create_dir_all(home.join("Desktop"))?;
     fs::write(home.join("Desktop/Poshalka.txt"), "Разработчик гей")?;
     Ok(())
@@ -87,7 +79,10 @@ fn main() -> Result<()> {
     if host_bits != expected_bits {
         bail!("target {arch} requires a matching {expected_bits}-bit userspace (detected {host_bits}-bit); use a native build environment");
     }
-    if libc_geteuid() != 0 { bail!("rootfs package installation must run as root"); }
+    let uid = Command::new("id").arg("-u").output()?;
+    if String::from_utf8_lossy(&uid.stdout).trim() != "0" {
+        bail!("rootfs package installation must run as root");
+    }
 
     let root = args.workdir.join(format!("rootfs-{arch}"));
     fs::create_dir_all(&root)?;
@@ -103,52 +98,53 @@ fn main() -> Result<()> {
         "amd-ucode", "intel-ucode",
     ];
     if arch == "x86_64" { packages.push("calamares"); }
-    // pacman --root uses the target architecture's package database. The
-    // selected config has explicit target mirrors and never inherits host repos.
-    let mut command = Command::new("pacman");
-    command.args(["--root", root.to_str().context("non-UTF8 rootfs path")?,
+
+    let mut pacman = Command::new("pacman");
+    pacman.args(["--root", root.to_str().context("non-UTF8 rootfs path")?,
         "--config", pacman_conf, "--arch", arch, "--noconfirm", "-Sy"]);
-    command.args(&packages);
-    let status = command.status().context("pacman is required to populate rootfs")?;
+    pacman.args(&packages);
+    let status = pacman.status().context("pacman is required to populate rootfs")?;
     if !status.success() {
-        bail!("pacman rootfs installation failed; check repository availability, keyring and target ABI");
+        bail!("pacman rootfs installation failed; check target mirrors, signing keys and package availability");
     }
 
     fs::create_dir_all(root.join("etc/pacman.d"))?;
     fs::copy(mirrorlist, root.join("etc/pacman.d/mirrorlist"))?;
     fs::copy(pacman_conf, root.join("etc/pacman.conf"))?;
-    copy_overlay(&root)?;
     install_custom_binaries(&root)?;
 
-    // Create the unprivileged live user and enable passwordless sudo only in
-    // the disposable live image. Installed systems use normal user policy.
+    // Create the live account inside the target root before copying its skeleton.
     let useradd = root.join("usr/bin/useradd");
-    if useradd.exists() {
-        let status = Command::new(useradd).args(["-R", root.to_str().unwrap(), "-m", "-G", "wheel,audio,video,storage", "-s", "/bin/bash", "myos"]).status()?;
-        if !status.success() { bail!("failed to create the live myos account"); }
-    }
+    if !useradd.exists() { bail!("shadow package did not provide useradd"); }
+    let status = Command::new(useradd)
+        .args(["-R", root.to_str().unwrap(), "-m", "-G", "wheel,audio,video,storage", "-s", "/bin/bash", "myos"])
+        .status().context("create live account")?;
+    if !status.success() { bail!("failed to create the live myos account"); }
+
+    copy_overlay(&root)?;
+    let share = root.join("usr/share/myos");
+    fs::create_dir_all(&share)?;
+    copy_tree(Path::new("configs"), &share.join("configs"))?;
+    copy_tree(Path::new("rootfs-overlay"), &share.join("rootfs-overlay"))?;
+
     fs::create_dir_all(root.join("etc/sudoers.d"))?;
-    fs::write(root.join("etc/sudoers.d/ myos-live"), "myos ALL=(ALL:ALL) NOPASSWD: ALL\n")?;
-    fs::remove_file(root.join("etc/sudoers.d/ myos-live"))?;
+    let sudoers = root.join("etc/sudoers.d/myos-live");
+    fs::write(&sudoers, "myos ALL=(ALL:ALL) NOPASSWD: ALL\n")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&sudoers, fs::Permissions::from_mode(0o440))?;
+    }
 
     if args.rootfs_only {
         println!("rootfs ready: {}", root.display());
         return Ok(());
     }
 
-    // Safety gate: a bootable live ISO requires a Rust initramfs entry point
-    // that discovers the ISO medium, mounts the SquashFS and switch_roots into
-    // it. Do not publish a non-bootable image as if it were finished.
+    // Safety gate: no bootable ISO is emitted until the Rust initramfs entry
+    // locates the ISO medium, mounts the SquashFS root and switch_roots into it.
     let _ = args.outdir;
     bail!("rootfs is ready, but ISO generation is gated until the live-root initramfs handoff and BIOS/UEFI QEMU tests are implemented");
-}
-
-#[cfg(unix)]
-fn libc_geteuid() -> u32 {
-    // std does not expose geteuid; invoking id keeps this crate free of unsafe.
-    Command::new("id").arg("-u").output()
-        .ok().and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|s| s.trim().parse().ok()).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]
