@@ -71,12 +71,15 @@ fn main() -> Result<()> {
     }
     // Kernel modules provide amdgpu, i915 and nouveau. Mesa supplies userspace
     // OpenGL/Vulkan drivers; Xorg VESA/fbdev are fallback display drivers.
-    let packages = [
+    let mut packages = vec![
         "base", "linux-lts", "linux-firmware", "mesa", "xf86-video-vesa",
         "xf86-video-fbdev", "amd-ucode", "intel-ucode", "grub", "sudo",
-        "bash", "uutils-coreutils", "pacman", "systemd", "foot",
-        "xorg-server", "xorg-xinit", "networkmanager",
+        "bash", "pacman", "systemd", "foot", "xorg-server", "xorg-xinit",
+        "networkmanager",
     ];
+    // Arch currently publishes uutils-coreutils for x86_64. Do not make the
+    // Arch32 rootfs depend on a package that is not present in its repositories.
+    if arch == "x86_64" { packages.push("uutils-coreutils"); }
     let status = Command::new("pacman")
         .args(["--root", root.to_str().unwrap(), "--config", pacman_conf,
             "--arch", arch, "--noconfirm", "-Sy"])
