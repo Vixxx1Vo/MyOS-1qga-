@@ -93,7 +93,7 @@ fn main() -> Result<()> {
         "base", "linux-lts", "linux-firmware", "mesa", "xorg-server",
         "xf86-video-vesa", "xf86-video-fbdev", "xf86-video-nouveau",
         "xf86-video-amdgpu", "xf86-video-intel", "xfce4", "xfce4-goodies",
-        "xfce4-terminal", "lightdm", "lightdm-gtk-greeter", "dbus", "systemd",
+        "xfce4-terminal", "lightdm", "lightdm-gtk-greeter", "dbus", "polkit", "xfce-polkit", "systemd",
         "bash", "pacman", "grub", "sudo", "shadow", "networkmanager",
         "amd-ucode", "intel-ucode",
     ];
