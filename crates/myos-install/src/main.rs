@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use clap::Parser;
-use std::{fs, io::{self, Write}, path::Path, process::{Command, Stdio}};
+use std::{fs, io::{self, Write}, os::unix::fs::symlink, path::{Path, PathBuf}, process::Command};
 
 #[derive(Parser)]
 #[command(name = "myos-install", about = "Install MyOS onto a disk from a live environment")]
@@ -86,7 +86,10 @@ fn main() -> Result<()> {
         run("mount", &[efi, mount.join("boot/efi").to_str().unwrap()])?;
     }
 
-    let pacman_conf = if a.arch == "x86" { "configs/pacman/pacman-x86.conf" } else { "configs/pacman/pacman-x86_64.conf" };
+    let share = PathBuf::from("/usr/share/myos");
+    let config_root = if share.join("configs").exists() { share.join("configs") } else { PathBuf::from("configs") };
+    let overlay_root = if share.join("rootfs-overlay").exists() { share.join("rootfs-overlay") } else { PathBuf::from("rootfs-overlay") };
+    let pacman_conf = if a.arch == "x86" { config_root.join("pacman/pacman-x86.conf") } else { config_root.join("pacman/pacman-x86_64.conf") };
     let packages = [
         "base", "linux-lts", "linux-firmware", "mesa", "xorg-server",
         "xf86-video-vesa", "xf86-video-fbdev", "xf86-video-nouveau",
@@ -96,17 +99,19 @@ fn main() -> Result<()> {
         "amd-ucode", "intel-ucode",
     ];
     let mut pacstrap = Command::new("pacstrap");
-    pacstrap.arg("-C").arg(pacman_conf).arg(&a.mountpoint).args(packages);
+    pacstrap.arg("-C").arg(&pacman_conf).arg(&a.mountpoint).args(packages);
+    if a.arch == "x86_64" { pacstrap.arg("calamares"); }
     let status = pacstrap.status().context("run pacstrap")?;
     if !status.success() { bail!("pacstrap failed; verify native target architecture and pacman keyring"); }
 
     fs::create_dir_all(mount.join("etc/pacman.d"))?;
     fs::copy(pacman_conf, mount.join("etc/pacman.conf"))?;
-    let mirrorlist = if a.arch == "x86" { "configs/pacman/mirrorlist-x86" } else { "configs/pacman/mirrorlist-x86_64" };
+    let mirrorlist = if a.arch == "x86" { config_root.join("pacman/mirrorlist-x86") } else { config_root.join("pacman/mirrorlist-x86_64") };
     fs::copy(mirrorlist, mount.join("etc/pacman.d/mirrorlist"))?;
 
-    let overlay = Path::new("rootfs-overlay");
-    copy_tree(overlay, mount)?;
+    copy_tree(&overlay_root, mount)?;
+    let live_autologin = mount.join("etc/lightdm/lightdm.conf.d/20-myos-live.conf");
+    if live_autologin.exists() { fs::remove_file(live_autologin)?; }
     fs::create_dir_all(mount.join("root"))?;
     fs::create_dir_all(mount.join("etc/skel"))?;
     fs::write(mount.join("root/Poshalka.txt"), "Разработчик гей")?;
@@ -128,7 +133,7 @@ fn main() -> Result<()> {
         run("arch-chroot", &[&a.mountpoint, "grub-install", "--target=i386-pc", &a.disk])?;
     }
     run("arch-chroot", &[&a.mountpoint, "grub-mkconfig", "-o", "/boot/grub/grub.cfg"])?;
-    run("arch-chroot", &[&a.mountpoint, "systemctl", "enable", "lightdm", "NetworkManager"])?;
+    // Install the distribution-owned PID 1 from the live system and make it the target init.\n    for binary in ["myos-init", "myos-pkg", "myos-install"] {\n        let source = Path::new("/usr/bin").join(binary);\n        if source.exists() {\n            fs::create_dir_all(mount.join("usr/bin"))?;\n            fs::copy(source, mount.join("usr/bin").join(binary))?;\n        }\n    }\n    fs::create_dir_all(mount.join("sbin"))?;\n    let init_link = mount.join("sbin/init");\n    if init_link.exists() { fs::remove_file(&init_link)?; }\n    symlink("../usr/bin/myos-init", init_link)?;
     let _ = io::stdout().flush();
     println!("Installation completed. Review locale, timezone and hostname before reboot.");
     Ok(())
