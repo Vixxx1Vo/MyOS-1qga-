@@ -1,0 +1,3 @@
+# Arch Linux 32 mirrors (i686); official Arch Linux no longer publishes i686 packages.
+Server = https://mirror.archlinux32.org/$arch/$repo
+Server = https://archlinux32.andreasbaumann.cc/$arch/$repo
