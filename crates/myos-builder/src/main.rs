@@ -127,6 +127,7 @@ fn main() -> Result<()> {
     fs::create_dir_all(&share)?;
     copy_tree(Path::new("configs"), &share.join("configs"))?;
     copy_tree(Path::new("rootfs-overlay"), &share.join("rootfs-overlay"))?;
+    if arch == "x86_64" { copy_tree(Path::new("configs/calamares"), &root.join("etc/calamares"))?; }
 
     fs::create_dir_all(root.join("etc/sudoers.d"))?;
     let sudoers = root.join("etc/sudoers.d/myos-live");
