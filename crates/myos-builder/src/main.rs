@@ -3,7 +3,6 @@ use clap::{Parser, ValueEnum};
 use myos_builder::write_poshalka;
 use std::{
     fs::{self, File},
-    io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -56,7 +55,6 @@ fn copy_overlay(root: &Path) -> Result<()> {
     copy_tree(&skeleton, &home)?;
     fs::create_dir_all(home.join("Desktop"))?;
     fs::write(home.join("Desktop/Poshalka.txt"), "Разработчик гей")?;
-    run("chown", &["-R", "1000:1000", home.to_str().context("non-UTF8 home path")?])?;
     Ok(())
 }
 
@@ -215,6 +213,7 @@ fn main() -> Result<()> {
     if !status.success() { bail!("failed to create the live myos account"); }
 
     copy_overlay(&root)?;
+    run("chown", &["-R", "1000:1000", root.join("home/myos").to_str().context("non-UTF8 live home")?])?;
     fs::create_dir_all(root.join("etc/pacman.d"))?;
     fs::copy(pacman_conf, root.join("etc/pacman.conf"))?;
     fs::copy(pacman_conf, root.join("etc/pacman.d/myos-pacman.conf"))?;
