@@ -9,7 +9,7 @@ use nix::{
 use signal_hook::{consts::signal::{SIGINT, SIGTERM}, flag};
 use std::{
     fs::{self, OpenOptions},
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     sync::{Arc, atomic::{AtomicBool, Ordering}},
     thread,
     time::Duration,
@@ -46,36 +46,35 @@ fn start_udev() {
         }
     }
 }
-fn reap_children() {
-    loop {
-        match waitpid(Pid::from_raw(-1), Some(WaitPidFlag::WNOHANG)) {
-            Ok(WaitStatus::StillAlive) | Err(_) => break,
-            Ok(_) => continue,
-        }
-    }
-}
-fn spawn_tty_shell() -> Result<Child> {
+fn spawn_tty_shell() -> Result<Pid> {
     let tty = OpenOptions::new().read(true).write(true).open("/dev/tty1")
         .context("open /dev/tty1")?;
     let input = tty.try_clone()?;
     let output = tty.try_clone()?;
-    Command::new("/bin/bash").arg("-l")
+    let child = Command::new("/bin/bash").arg("-l")
         .stdin(Stdio::from(input)).stdout(Stdio::from(output)).stderr(Stdio::from(tty))
         .env("TERM", "linux").env("HOME", "/root")
-        .spawn().context("start login shell on tty1")
+        .spawn().context("start login shell on tty1")?;
+    Ok(Pid::from_raw(child.id() as i32))
 }
 fn launch_tty(shutdown: Arc<AtomicBool>) -> Result<()> {
-    let mut child = spawn_tty_shell()?;
+    let mut shell_pid = spawn_tty_shell()?;
     loop {
-        reap_children();
         if shutdown.load(Ordering::Relaxed) {
-            let _ = kill(Pid::from_raw(child.id() as i32), Signal::SIGTERM);
-            let _ = child.wait();
-            // PID 1 must not simply return: keep the machine alive in a safe
-            // emergency loop until a real shutdown manager is integrated.
+            let _ = kill(shell_pid, Signal::SIGTERM);
+            let _ = waitpid(shell_pid, None);
+            // PID 1 must not return; a proper service manager will replace this
+            // emergency wait loop when power-management support is implemented.
             loop { thread::sleep(Duration::from_secs(60)); }
         }
-        if child.try_wait()?.is_some() { child = spawn_tty_shell()?; }
+        // PID 1 must reap all adopted children. Track the shell by PID so that
+        // reaping it here does not conflict with std::process::Child::try_wait().
+        match waitpid(Pid::from_raw(-1), Some(WaitPidFlag::WNOHANG)) {
+            Ok(WaitStatus::Exited(pid, _)) if pid == shell_pid => shell_pid = spawn_tty_shell()?,
+            Ok(WaitStatus::Signaled(pid, _, _)) if pid == shell_pid => shell_pid = spawn_tty_shell()?,
+            Ok(WaitStatus::StillAlive) | Err(_) => {}
+            Ok(_) => {}
+        }
         thread::sleep(Duration::from_millis(200));
     }
 }
