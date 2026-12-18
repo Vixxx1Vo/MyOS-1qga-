@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/myos-init", "crates/myos-pkg", "crates/myos-builder"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["MyOS contributors"]
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+nix = { version = "0.29", features = ["mount", "signal", "process", "fs", "hostname"] }
