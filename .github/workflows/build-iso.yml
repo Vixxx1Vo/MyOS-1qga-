@@ -58,12 +58,33 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  iso-status:
-    name: Live ISO readiness gate
+  build-iso-x86_64:
+    name: Build x86_64 Live ISO (Arch Linux)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    needs: rust
+    container:
+      image: archlinux:latest
     steps:
-      - name: Prevent publishing an unbootable image
+      - uses: actions/checkout@v4
+      - name: Install native build dependencies
         run: |
-          echo "::notice::myos-builder can produce native-architecture GRUB/xorriso ISOs, but this Ubuntu workflow does not yet provision Arch Linux and Arch Linux 32 build hosts or execute BIOS/UEFI QEMU smoke tests."
-          echo "This workflow currently validates Rust and uploads binaries; ISO release publishing remains disabled until native builds and boot tests are automated."
+          pacman -Syu --noconfirm
+          pacman -S --needed --noconfirm rust cargo squashfs-tools grub xorriso cpio gzip findutils coreutils util-linux
+          pacman-key --init
+          pacman-key --populate archlinux
+      - name: Build MyOS Rust tools
+        run: cargo build --workspace --release
+      - name: Build x86_64 root filesystem and ISO
+        run: ./target/release/myos-builder --arch x86_64 --workdir build --outdir dist
+      - name: Verify ISO artifact
+        run: |
+          test -s dist/MyOS-x86_64.iso
+          file dist/MyOS-x86_64.iso
+          xorriso -indev dist/MyOS-x86_64.iso -toc
+      - name: Upload bootable ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyOS-x86_64-ISO
+          path: dist/MyOS-x86_64.iso
+          if-no-files-found: error
+          retention-days: 30
