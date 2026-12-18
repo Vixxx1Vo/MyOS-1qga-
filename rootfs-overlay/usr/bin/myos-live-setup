@@ -1,0 +1,5 @@
+#!/bin/bash
+set -eu
+install -d -m 0755 /home/myos/Desktop
+install -m 0755 /etc/skel/Desktop/install-myos.desktop /home/myos/Desktop/install-myos.desktop
+chown -R myos:myos /home/myos/Desktop
