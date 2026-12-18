@@ -1,29 +1,28 @@
 use anyhow::{bail, Context, Result};
 use clap::Parser;
-use std::{fs, io::{self, Write}, os::unix::fs::symlink, path::{Path, PathBuf}, process::Command};
+use std::{
+    fs,
+    io::{self, Write},
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 #[derive(Parser)]
 #[command(name = "myos-install", about = "Install MyOS onto a disk from a live environment")]
 struct Args {
-    /// Target root partition, e.g. /dev/sda2
     #[arg(long)]
     root: String,
-    /// Optional EFI System Partition, e.g. /dev/sda1
     #[arg(long)]
     efi: Option<String>,
-    /// Whole disk used for BIOS GRUB, e.g. /dev/sda
     #[arg(long)]
     disk: String,
-    /// Target architecture
     #[arg(long, value_parser = ["x86", "x86_64"])]
     arch: String,
-    /// Mount point used during installation
     #[arg(long, default_value = "/mnt")]
     mountpoint: String,
-    /// Account name to create
     #[arg(long, default_value = "myos")]
     username: String,
-    /// Skip confirmation (automation only)
     #[arg(long)]
     yes: bool,
 }
@@ -46,7 +45,6 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
         if kind.is_dir() { copy_tree(&from, &to)?; }
         else if kind.is_file() { fs::copy(&from, &to)?; }
         else if kind.is_symlink() {
-            #[cfg(unix)]
             std::os::unix::fs::symlink(fs::read_link(&from)?, &to)?;
         }
     }
@@ -70,7 +68,7 @@ fn main() -> Result<()> {
     if !a.yes {
         eprintln!("WARNING: this will format {}{}.", a.root,
             a.efi.as_ref().map(|p| format!(" and {p}")).unwrap_or_default());
-        eprintln!("Verify the device names. Type INSTALL to continue:");
+        eprintln!("Verify device names. Type INSTALL to continue:");
         let mut answer = String::new();
         io::stdin().read_line(&mut answer)?;
         if answer.trim() != "INSTALL" { bail!("installation cancelled"); }
@@ -89,7 +87,11 @@ fn main() -> Result<()> {
     let share = PathBuf::from("/usr/share/myos");
     let config_root = if share.join("configs").exists() { share.join("configs") } else { PathBuf::from("configs") };
     let overlay_root = if share.join("rootfs-overlay").exists() { share.join("rootfs-overlay") } else { PathBuf::from("rootfs-overlay") };
-    let pacman_conf = if a.arch == "x86" { config_root.join("pacman/pacman-x86.conf") } else { config_root.join("pacman/pacman-x86_64.conf") };
+    let pacman_conf = if a.arch == "x86" {
+        config_root.join("pacman/pacman-x86.conf")
+    } else {
+        config_root.join("pacman/pacman-x86_64.conf")
+    };
     let packages = [
         "base", "linux-lts", "linux-firmware", "mesa", "xorg-server",
         "xf86-video-vesa", "xf86-video-fbdev", "xf86-video-nouveau",
@@ -105,8 +107,12 @@ fn main() -> Result<()> {
     if !status.success() { bail!("pacstrap failed; verify native target architecture and pacman keyring"); }
 
     fs::create_dir_all(mount.join("etc/pacman.d"))?;
-    fs::copy(pacman_conf, mount.join("etc/pacman.conf"))?;
-    let mirrorlist = if a.arch == "x86" { config_root.join("pacman/mirrorlist-x86") } else { config_root.join("pacman/mirrorlist-x86_64") };
+    fs::copy(&pacman_conf, mount.join("etc/pacman.conf"))?;
+    let mirrorlist = if a.arch == "x86" {
+        config_root.join("pacman/mirrorlist-x86")
+    } else {
+        config_root.join("pacman/mirrorlist-x86_64")
+    };
     fs::copy(mirrorlist, mount.join("etc/pacman.d/mirrorlist"))?;
 
     copy_tree(&overlay_root, mount)?;
@@ -133,7 +139,19 @@ fn main() -> Result<()> {
         run("arch-chroot", &[&a.mountpoint, "grub-install", "--target=i386-pc", &a.disk])?;
     }
     run("arch-chroot", &[&a.mountpoint, "grub-mkconfig", "-o", "/boot/grub/grub.cfg"])?;
-    // Install the distribution-owned PID 1 from the live system and make it the target init.\n    for binary in ["myos-init", "myos-pkg", "myos-install"] {\n        let source = Path::new("/usr/bin").join(binary);\n        if source.exists() {\n            fs::create_dir_all(mount.join("usr/bin"))?;\n            fs::copy(source, mount.join("usr/bin").join(binary))?;\n        }\n    }\n    fs::create_dir_all(mount.join("sbin"))?;\n    let init_link = mount.join("sbin/init");\n    if init_link.exists() { fs::remove_file(&init_link)?; }\n    symlink("../usr/bin/myos-init", init_link)?;
+
+    // Install the distribution-owned PID 1 and CLI tools from the live system.
+    fs::create_dir_all(mount.join("usr/bin"))?;
+    for binary in ["myos-init", "myos-pkg", "myos-install"] {
+        let source = Path::new("/usr/bin").join(binary);
+        if !source.exists() { bail!("required live binary is missing: {}", source.display()); }
+        fs::copy(&source, mount.join("usr/bin").join(binary))?;
+    }
+    fs::create_dir_all(mount.join("sbin"))?;
+    let init_link = mount.join("sbin/init");
+    if fs::symlink_metadata(&init_link).is_ok() { fs::remove_file(&init_link)?; }
+    symlink("../usr/bin/myos-init", init_link)?;
+
     let _ = io::stdout().flush();
     println!("Installation completed. Review locale, timezone and hostname before reboot.");
     Ok(())
