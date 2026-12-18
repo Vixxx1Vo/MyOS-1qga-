@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Установить MyOS
+Comment=Установить MyOS на компьютер
+Exec=pkexec calamares
+Icon=system-software-install
+Terminal=false
+Categories=System;
