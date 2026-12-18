@@ -43,7 +43,7 @@ The current implementation is a rootfs/build-system prototype. It is not yet a b
 After the initramfs/root-switch and ISO boot path are completed and validated:
 
 ```sh
-qemu-system-i386 -m 2048 -cdrom dist/MyOS-i686.iso -boot d
+qemu-system-i386 -m 2048 -cdrom dist/MyOS-x86.iso -boot d
 qemu-system-x86_64 -m 4096 -cdrom dist/MyOS-x86_64.iso -boot d
 ```
 
