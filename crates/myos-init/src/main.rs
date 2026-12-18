@@ -48,14 +48,14 @@ fn start_udev() {
     let candidates = ["/usr/lib/systemd/systemd-udevd", "/usr/bin/udevd"];
     if let Some(binary) = candidates.iter().find(|p| Path::new(p).exists()) {
         let _ = Command::new(binary).arg("--daemon").status();
-        let _ = Command::new("udevadm").args(["trigger", "--action=add"]).status();
+        let _ = Command::new("/usr/bin/udevadm").args(["trigger", "--action=add"]).status();
         let _ = Command::new("udevadm").arg("settle").status();
     }
 }
 
 fn start_dbus() {
     if Path::new("/usr/bin/dbus-daemon").exists() {
-        let _ = Command::new("dbus-daemon")
+        let _ = Command::new("/usr/bin/dbus-daemon")
             .args(["--system", "--fork", "--nopidfile"])
             .status();
     }
