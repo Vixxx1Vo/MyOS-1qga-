@@ -14,7 +14,7 @@ MyOS is an experimental Linux distribution project. Custom system userspace comp
 - `myos-pkg`: Rust CLI frontend for pacman. Direct `pacman` use remains supported.
 - `myos-builder`: target-native rootfs package installation and ISO staging.
 
-Custom code is Rust. Upstream components such as the Linux kernel, pacman/libalpm, GRUB, xorriso, Mesa, firmware, udev and Bash are not reimplementations in Rust.
+Custom code is Rust. Upstream components such as the Linux kernel, pacman/libalpm, GRUB, xorriso, Mesa, firmware, udev and Bash are not reimplementations in Rust. The current Arch `uutils-coreutils` package is published for x86_64; the Arch32 package set needs a separately built i686 uutils package before the same Rust coreutils coverage can be claimed there.
 
 ## Build prerequisites
 
