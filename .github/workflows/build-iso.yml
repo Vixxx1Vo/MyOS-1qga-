@@ -75,7 +75,7 @@ jobs:
       - name: Build MyOS Rust tools
         run: cargo build --workspace --release
       - name: Build x86_64 root filesystem and ISO
-        run: ./target/release/myos-builder --arch x86_64 --workdir build --outdir dist
+        run: ./target/release/myos-builder --arch x86-64 --workdir build --outdir dist
       - name: Verify ISO artifact
         run: |
           test -s dist/MyOS-x86_64.iso
