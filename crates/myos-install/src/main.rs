@@ -92,14 +92,15 @@ fn main() -> Result<()> {
     } else {
         config_root.join("pacman/pacman-x86_64.conf")
     };
-    let packages = [
+    let mut packages = vec![
         "base", "linux-lts", "linux-firmware", "mesa", "xorg-server",
         "xf86-video-vesa", "xf86-video-fbdev", "xf86-video-nouveau",
         "xf86-video-amdgpu", "xf86-video-intel", "xfce4", "xfce4-goodies",
         "xfce4-terminal", "lightdm", "lightdm-gtk-greeter", "dbus", "polkit", "xfce-polkit", "systemd",
         "bash", "pacman", "grub", "sudo", "shadow", "networkmanager",
-        "amd-ucode", "intel-ucode",
+        "amd-ucode", "intel-ucode", "archlinux-keyring",
     ];
+    if a.arch == "x86" { packages.push("archlinux32-keyring"); }
     let mut pacstrap = Command::new("pacstrap");
     pacstrap.arg("-C").arg(&pacman_conf).arg(&a.mountpoint).args(packages);
     if a.arch == "x86_64" { pacstrap.arg("calamares"); }
