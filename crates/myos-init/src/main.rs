@@ -1,15 +1,16 @@
-//! Minimal PID 1 for MyOS. Mounts the kernel API filesystems, starts udev,
-//! launches a login shell on tty1, and reaps orphaned children.
+//! Minimal PID 1 for MyOS. Mounts kernel API filesystems, starts udev,
+//! launches a login shell on tty1, handles termination signals and reaps children.
 use anyhow::{Context, Result};
 use nix::{
     mount::{mount, MsFlags},
-    sys::wait::{waitpid, WaitPidFlag, WaitStatus},
-    unistd::{fork, ForkResult, Pid},
+    sys::{signal::{kill, Signal}, wait::{waitpid, WaitPidFlag, WaitStatus}},
+    unistd::Pid,
 };
+use signal_hook::{consts::signal::{SIGINT, SIGTERM}, flag};
 use std::{
     fs::{self, OpenOptions},
-    os::unix::process::CommandExt,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::{Arc, atomic::{AtomicBool, Ordering}},
     thread,
     time::Duration,
 };
@@ -17,8 +18,6 @@ use std::{
 fn mount_if_missing(source: &str, target: &str, fs_type: &str, flags: MsFlags) -> Result<()> {
     fs::create_dir_all(target)?;
     if mount(Some(source), target, Some(fs_type), flags, None::<&str>).is_err() {
-        // Already-mounted filesystems are acceptable; all other failures are surfaced
-        // by checking mountinfo rather than silently continuing.
         let mounted = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
         if !mounted.lines().any(|line| line.split_whitespace().nth(4) == Some(target)) {
             anyhow::bail!("failed to mount {fs_type} on {target}");
@@ -26,7 +25,6 @@ fn mount_if_missing(source: &str, target: &str, fs_type: &str, flags: MsFlags) -
     }
     Ok(())
 }
-
 fn setup_filesystems() -> Result<()> {
     mount_if_missing("proc", "/proc", "proc", MsFlags::empty())?;
     mount_if_missing("sysfs", "/sys", "sysfs", MsFlags::empty())?;
@@ -38,7 +36,6 @@ fn setup_filesystems() -> Result<()> {
         MsFlags::NOSUID | MsFlags::NOEXEC, None::<&str>);
     Ok(())
 }
-
 fn start_udev() {
     for binary in ["/usr/lib/systemd/systemd-udevd", "/usr/bin/udevd"] {
         if std::path::Path::new(binary).exists() {
@@ -49,7 +46,6 @@ fn start_udev() {
         }
     }
 }
-
 fn reap_children() {
     loop {
         match waitpid(Pid::from_raw(-1), Some(WaitPidFlag::WNOHANG)) {
@@ -58,41 +54,41 @@ fn reap_children() {
         }
     }
 }
-
-fn launch_tty() -> Result<()> {
+fn spawn_tty_shell() -> Result<Child> {
     let tty = OpenOptions::new().read(true).write(true).open("/dev/tty1")
-        .context("open /dev/tty1 (ensure a getty-capable console is configured)")?;
+        .context("open /dev/tty1")?;
     let input = tty.try_clone()?;
     let output = tty.try_clone()?;
-    let mut child = Command::new("/bin/bash")
-        .arg("-l")
-        .stdin(Stdio::from(input))
-        .stdout(Stdio::from(output))
-        .stderr(Stdio::from(tty))
-        .env("TERM", "linux")
-        .env("HOME", "/root")
-        .spawn()
-        .context("start /bin/bash")?;
-
+    Command::new("/bin/bash").arg("-l")
+        .stdin(Stdio::from(input)).stdout(Stdio::from(output)).stderr(Stdio::from(tty))
+        .env("TERM", "linux").env("HOME", "/root")
+        .spawn().context("start login shell on tty1")
+}
+fn launch_tty(shutdown: Arc<AtomicBool>) -> Result<()> {
+    let mut child = spawn_tty_shell()?;
     loop {
         reap_children();
-        match child.try_wait()? {
-            Some(_) => {
-                child = Command::new("/bin/bash").arg("-l").stdin(Stdio::inherit())
-                    .stdout(Stdio::inherit()).stderr(Stdio::inherit()).spawn()?;
-            }
-            None => thread::sleep(Duration::from_millis(250)),
+        if shutdown.load(Ordering::Relaxed) {
+            let _ = kill(Pid::from_raw(child.id() as i32), Signal::SIGTERM);
+            let _ = child.wait();
+            // PID 1 must not simply return: keep the machine alive in a safe
+            // emergency loop until a real shutdown manager is integrated.
+            loop { thread::sleep(Duration::from_secs(60)); }
         }
+        if child.try_wait()?.is_some() { child = spawn_tty_shell()?; }
+        thread::sleep(Duration::from_millis(200));
     }
 }
-
 fn main() -> Result<()> {
     if nix::unistd::getpid().as_raw() != 1 {
-        eprintln!("myos-init is intended to run as PID 1");
+        eprintln!("warning: myos-init is intended to run as PID 1");
     }
+    let shutdown = Arc::new(AtomicBool::new(false));
+    flag::register(SIGTERM, Arc::clone(&shutdown))?;
+    flag::register(SIGINT, Arc::clone(&shutdown))?;
     setup_filesystems()?;
     start_udev();
-    let _ = fs::create_dir_all("/root");
-    let _ = fs::create_dir_all("/etc/skel");
-    launch_tty()
+    fs::create_dir_all("/root")?;
+    fs::create_dir_all("/etc/skel")?;
+    launch_tty(shutdown)
 }
