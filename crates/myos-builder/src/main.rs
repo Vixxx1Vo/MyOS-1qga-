@@ -5,7 +5,7 @@ use std::{fs, path::{Path, PathBuf}, process::Command};
 #[derive(Clone, Copy, ValueEnum)]
 enum Arch { X86, X86_64 }
 #[derive(Parser)]
-#[command(name = "myos-builder", about = "Build MyOS root filesystems and hybrid ISOs")]
+#[command(name = "myos-builder", about = "Populate a target-native MyOS root filesystem")]
 struct Args {
     #[arg(long, value_enum)]
     arch: Arch,
@@ -16,21 +16,47 @@ struct Args {
     #[arg(long)]
     rootfs_only: bool,
 }
-fn run(program: &str, args: &[&str]) -> Result<()> {
-    let status = Command::new(program).args(args).status()
-        .with_context(|| format!("required build tool not found: {program}"))?;
-    if !status.success() { bail!("{program} failed with {status}"); }
+fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
+    fs::create_dir_all(destination)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = destination.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() { copy_tree(&from, &to)?; }
+        else if kind.is_file() { fs::copy(&from, &to)?; }
+        else if kind.is_symlink() {
+            #[cfg(unix)] std::os::unix::fs::symlink(fs::read_link(&from)?, &to)?;
+        }
+    }
     Ok(())
 }
 fn copy_overlay(root: &Path) -> Result<()> {
     let overlay = Path::new("rootfs-overlay");
-    if overlay.exists() {
-        run("cp", &["-a", "rootfs-overlay/.", root.to_str().unwrap()])?;
-    }
+    if overlay.exists() { copy_tree(overlay, root)?; }
     fs::create_dir_all(root.join("root"))?;
     fs::create_dir_all(root.join("etc/skel"))?;
     fs::write(root.join("root/Poshalka.txt"), "Разработчик гей")?;
     fs::write(root.join("etc/skel/Poshalka.txt"), "Разработчик гей")?;
+    Ok(())
+}
+fn install_custom_binaries(root: &Path) -> Result<()> {
+    let exe = std::env::current_exe()?;
+    let bin_dir = exe.parent().context("builder executable has no parent directory")?;
+    let target_bin = root.join("usr/bin");
+    fs::create_dir_all(&target_bin)?;
+    for name in ["myos-init", "myos-pkg"] {
+        let source = bin_dir.join(name);
+        if !source.is_file() {
+            bail!("{name} is missing beside myos-builder; run cargo build --workspace --release first");
+        }
+        fs::copy(&source, target_bin.join(name))
+            .with_context(|| format!("copy {name} into rootfs"))?;
+    }
+    fs::create_dir_all(root.join("sbin"))?;
+    let init_link = root.join("sbin/init");
+    if init_link.exists() { fs::remove_file(&init_link)?; }
+    #[cfg(unix)] std::os::unix::fs::symlink("../usr/bin/myos-init", init_link)?;
     Ok(())
 }
 fn main() -> Result<()> {
@@ -39,35 +65,41 @@ fn main() -> Result<()> {
     let root = args.workdir.join(format!("rootfs-{arch}"));
     fs::create_dir_all(&root)?;
     let pacman_conf = if arch == "i686" { "configs/pacman/pacman-x86.conf" } else { "configs/pacman/pacman-x86_64.conf" };
-    let packages = if arch == "i686" {
-        "base linux-lts linux-firmware mesa xf86-video-vesa xf86-video-fbdev nouveau-dri amd-ucode intel-ucode grub sudo bash uutils-coreutils pacman systemd nushell foot"
-    } else {
-        "base linux-lts linux-firmware mesa xf86-video-vesa xf86-video-fbdev nouveau-dri amd-ucode intel-ucode grub sudo bash uutils-coreutils pacman systemd nushell foot"
-    };
-    // pacman --root installs packages for the selected target architecture. Run this
-    // builder inside a native container/VM for that architecture; do not cross-install
-    // package scriptlets into a foreign root on an unrelated host.
+    let mirrorlist = if arch == "i686" { "configs/pacman/mirrorlist-x86" } else { "configs/pacman/mirrorlist-x86_64" };
     let native = Command::new("uname").arg("-m").output()?;
     let host = String::from_utf8_lossy(&native.stdout).trim().to_string();
     if (arch == "i686" && host != "i686") || (arch == "x86_64" && host != "x86_64") {
-        bail!("target {arch} requires a native {arch} build environment (host is {host}); use the matching CI runner/container");
+        bail!("target {arch} requires a native {arch} build environment (host is {host}); do not cross-install package scriptlets");
     }
-    let status = Command::new("pacman").args(["--root", root.to_str().unwrap(), "--config", pacman_conf,
-        "--arch", arch, "--noconfirm", "-Sy"]).args(packages.split_whitespace()).status()
-        .context("pacman is required to populate rootfs")?;
+    // Kernel modules provide amdgpu, i915 and nouveau. Mesa supplies userspace
+    // OpenGL/Vulkan drivers; Xorg VESA/fbdev are fallback display drivers.
+    let packages = [
+        "base", "linux-lts", "linux-firmware", "mesa", "xf86-video-vesa",
+        "xf86-video-fbdev", "amd-ucode", "intel-ucode", "grub", "sudo",
+        "bash", "uutils-coreutils", "pacman", "systemd", "foot",
+        "xorg-server", "xorg-xinit", "networkmanager",
+    ];
+    let status = Command::new("pacman")
+        .args(["--root", root.to_str().unwrap(), "--config", pacman_conf,
+            "--arch", arch, "--noconfirm", "-Sy"])
+        .args(packages).status().context("pacman is required to populate rootfs")?;
     if !status.success() { bail!("pacman rootfs installation failed"); }
+
+    fs::create_dir_all(root.join("etc/pacman.d"))?;
+    fs::copy(pacman_conf, root.join("etc/pacman.d/myos-pacman.conf"))?;
+    fs::copy(mirrorlist, root.join("etc/pacman.d/mirrorlist"))?;
+    fs::copy(pacman_conf, root.join("etc/pacman.conf"))?;
     copy_overlay(&root)?;
-    if args.rootfs_only { println!("rootfs ready: {}", root.display()); return Ok(()); }
-    fs::create_dir_all(&args.outdir)?;
-    let iso = args.outdir.join(format!("MyOS-{arch}.iso"));
-    let iso_s = iso.to_string_lossy().to_string();
-    let root_s = root.to_string_lossy().to_string();
-    // Build a BIOS+UEFI GRUB image. grub-mkrescue uses xorriso underneath.
-    let status = Command::new("grub-mkrescue").args(["-o", &iso_s, &root_s]).status()
-        .context("grub-mkrescue and xorriso are required")?;
-    if !status.success() { bail!("grub-mkrescue failed"); }
-    println!("created {}", iso.display());
-    Ok(())
+    install_custom_binaries(&root)?;
+
+    if args.rootfs_only {
+        println!("rootfs ready: {}", root.display());
+        return Ok(());
+    }
+    // Do not emit a misleading "bootable" ISO yet. The kernel needs an initramfs
+    // that mounts the ISO's SquashFS and switch_roots into it before PID 1 starts.
+    let _ = args.outdir;
+    bail!("rootfs is ready, but ISO creation is disabled until initramfs/root-switch and GRUB are implemented and QEMU-tested");
 }
 
 #[cfg(test)]
