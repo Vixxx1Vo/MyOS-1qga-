@@ -131,6 +131,8 @@ fn supervise(shutdown: Arc<AtomicBool>) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    std::env::set_var("PATH", "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/bin");
+    std::env::set_var("HOME", "/root");
     if nix::unistd::getpid().as_raw() != 1 {
         eprintln!("warning: myos-init is intended to run as PID 1");
     }
