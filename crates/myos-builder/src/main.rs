@@ -193,7 +193,8 @@ fn main() -> Result<()> {
         "xfce-polkit", "systemd", "bash", "pacman", "grub", "sudo", "shadow",
         "networkmanager", "archlinux-keyring", "amd-ucode", "intel-ucode",
     ];
-    if arch == "x86_64" { packages.push("calamares"); }\n    else { packages.push("archlinux32-keyring"); }
+    if arch == "x86_64" { packages.push("calamares"); }
+    else { packages.push("archlinux32-keyring"); }
 
     let mut pacman = Command::new("pacman");
     pacman.args(["--root", root.to_str().context("non-UTF8 rootfs path")?,
