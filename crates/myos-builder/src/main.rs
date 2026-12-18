@@ -1,4 +1,5 @@
 use anyhow::{bail, Context, Result};
+use myos_builder::write_poshalka;
 use clap::{Parser, ValueEnum};
 use std::{fs, path::{Path, PathBuf}, process::Command};
 
@@ -34,11 +35,7 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
 fn copy_overlay(root: &Path) -> Result<()> {
     let overlay = Path::new("rootfs-overlay");
     if overlay.exists() { copy_tree(overlay, root)?; }
-    fs::create_dir_all(root.join("root"))?;
-    fs::create_dir_all(root.join("etc/skel"))?;
-    fs::write(root.join("root/Poshalka.txt"), "Разработчик гей")?;
-    fs::write(root.join("etc/skel/Poshalka.txt"), "Разработчик гей")?;
-    Ok(())
+    write_poshalka(root)
 }
 fn install_custom_binaries(root: &Path) -> Result<()> {
     let exe = std::env::current_exe()?;
