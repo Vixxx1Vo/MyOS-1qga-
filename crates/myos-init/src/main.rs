@@ -32,11 +32,11 @@ fn setup_filesystems() -> Result<()> {
     mount_if_missing("proc", "/proc", "proc", MsFlags::empty())?;
     mount_if_missing("sysfs", "/sys", "sysfs", MsFlags::empty())?;
     mount_if_missing("devtmpfs", "/dev", "devtmpfs", MsFlags::empty())?;
-    mount_if_missing("tmpfs", "/run", "tmpfs", MsFlags::NOSUID | MsFlags::NODEV)?;
+    mount_if_missing("tmpfs", "/run", "tmpfs", MsFlags::MS_NOSUID | MsFlags::MS_NODEV)?;
     fs::create_dir_all("/dev/pts")?;
     if !mounted_at("/dev/pts") {
         mount(Some("devpts"), "/dev/pts", Some("devpts"),
-            MsFlags::NOSUID | MsFlags::NOEXEC, None::<&str>)?;
+            MsFlags::MS_NOSUID | MsFlags::MS_NOEXEC, None::<&str>)?;
     }
     fs::create_dir_all("/run/lock")?;
     fs::create_dir_all("/run/dbus")?;
