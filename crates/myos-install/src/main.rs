@@ -111,9 +111,9 @@ fn main() -> Result<()> {
     } else {
         config_root.join("pacman/mirrorlist-x86_64")
     };
-    fs::copy(mirrorlist, mount.join("etc/pacman.d/mirrorlist"))?;
 
     copy_tree(&overlay_root, mount)?;
+    if a.arch == "x86_64" { copy_tree(&config_root.join("calamares"), &mount.join("etc/calamares"))?; }
     fs::create_dir_all(mount.join("etc/pacman.d"))?;
     fs::copy(&pacman_conf, mount.join("etc/pacman.conf"))?;
     fs::copy(&pacman_conf, mount.join("etc/pacman.d/myos-pacman.conf"))?;
