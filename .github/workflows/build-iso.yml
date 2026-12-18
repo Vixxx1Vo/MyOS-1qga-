@@ -1,8 +1,8 @@
-name: MyOS Linux distribution CI
+name: MyOS distribution CI
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -32,18 +32,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: i686-unknown-linux-gnu
+          components: rustfmt
       - name: Check workspace
         run: cargo check --workspace
       - name: Test workspace
         run: cargo test --workspace
-      - name: Check i686 target
+      - name: Check 32-bit target
         run: cargo check --workspace --target i686-unknown-linux-gnu
       - name: Build release binaries
         run: cargo build --workspace --release
-      - name: Verify source overlay easter egg
+      - name: Verify easter egg payload
         run: |
           test "$(cat rootfs-overlay/root/Poshalka.txt)" = "Разработчик гей"
           test "$(cat rootfs-overlay/etc/skel/Poshalka.txt)" = "Разработчик гей"
+          test "$(cat rootfs-overlay/etc/skel/Desktop/Poshalka.txt)" = "Разработчик гей"
       - name: Upload Rust binaries
         uses: actions/upload-artifact@v4
         with:
@@ -51,16 +53,38 @@ jobs:
           path: |
             target/release/myos-init
             target/release/myos-pkg
+            target/release/myos-install
             target/release/myos-builder
           if-no-files-found: error
           retention-days: 30
 
-  iso-status:
-    name: ISO build readiness
+  build-iso-x86_64:
+    name: Build x86_64 Live ISO (Arch Linux)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    needs: rust
+    container:
+      image: archlinux:latest
     steps:
-      - name: Report current ISO gate
+      - uses: actions/checkout@v4
+      - name: Install native build dependencies
         run: |
-          echo "::warning::ISO generation is gated: rootfs keyring bootstrap, initramfs/root-switch, GRUB configuration, and BIOS/UEFI QEMU smoke tests are not implemented yet."
-          echo "The workflow deliberately does not publish a non-bootable ISO as a release artifact."
+          pacman -Syu --noconfirm
+          pacman -S --needed --noconfirm rust cargo squashfs-tools grub xorriso cpio gzip findutils coreutils util-linux
+          pacman-key --init
+          pacman-key --populate archlinux
+      - name: Build MyOS Rust tools
+        run: cargo build --workspace --release
+      - name: Build x86_64 root filesystem and ISO
+        run: ./target/release/myos-builder --arch x86-64 --workdir build --outdir dist
+      - name: Verify ISO artifact
+        run: |
+          test -s dist/MyOS-x86_64.iso
+          file dist/MyOS-x86_64.iso
+          xorriso -indev dist/MyOS-x86_64.iso -toc
+      - name: Upload bootable ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyOS-x86_64-ISO
+          path: dist/MyOS-x86_64.iso
+          if-no-files-found: error
+          retention-days: 30
