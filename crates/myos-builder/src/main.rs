@@ -87,7 +87,7 @@ fn main() -> Result<()> {
     if host_bits != expected_bits {
         bail!("target {arch} requires a matching {expected_bits}-bit userspace (detected {host_bits}-bit); use a native build environment");
     }
-    if unsafe { libc_geteuid() } != 0 { bail!("rootfs package installation must run as root"); }
+    if libc_geteuid() != 0 { bail!("rootfs package installation must run as root"); }
 
     let root = args.workdir.join(format!("rootfs-{arch}"));
     fs::create_dir_all(&root)?;
