@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/myos-init", "crates/myos-pkg", "crates/myos-builder"]
+members = ["crates/myos-init", "crates/myos-pkg", "crates/myos-install", "crates/myos-builder"]
 
 [workspace.package]
 version = "0.1.0"
